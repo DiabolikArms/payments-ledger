@@ -78,6 +78,14 @@ class ApiTest {
         assertThat(get("/accounts/00000000-0000-0000-0000-000000000000").statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void servesTheDemoPageAndHealthCheck() throws Exception {
+        HttpResponse<String> page = get("/");
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("payments-ledger");
+        assertThat(get("/health").statusCode()).isEqualTo(200);
+    }
+
     private String createAccount(String owner) throws Exception {
         HttpResponse<String> res = post("/accounts",
                 "{\"ownerName\":\"" + owner + "\",\"currency\":\"EUR\"}", null);
