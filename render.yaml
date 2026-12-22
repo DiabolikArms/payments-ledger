@@ -1,0 +1,17 @@
+# Render Blueprint: deploys the API as a Docker web service on the free plan.
+# The database is an external PostgreSQL (for example Neon); its JDBC URL and credentials are set in the Render dashboard.
+services:
+  - type: web
+    name: payments-ledger
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "3"

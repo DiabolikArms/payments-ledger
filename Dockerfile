@@ -8,4 +8,5 @@ RUN mvn -B -q package -DskipTests
 FROM eclipse-temurin:21-jre
 COPY --from=build /app/target/payments-ledger.jar /app.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app.jar"]
+# Sized for small containers (for example a 512 MB free instance)
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseSerialGC", "-jar", "/app.jar"]
