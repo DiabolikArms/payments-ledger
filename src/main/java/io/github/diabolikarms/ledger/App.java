@@ -15,7 +15,8 @@ public final class App {
         Database db = new Database(
                 env("DB_URL", "jdbc:postgresql://localhost:5432/ledger"),
                 env("DB_USER", "ledger"),
-                env("DB_PASSWORD", "ledger"));
+                env("DB_PASSWORD", "ledger"),
+                Integer.parseInt(env("DB_POOL_SIZE", "10")));
         db.migrate();
 
         ApiServer.create(new AccountService(db), new TransferService(db))
