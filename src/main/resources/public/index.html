@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>payments-ledger · live demo</title>
+  <style>
+    :root {
+      --bg: #121212; --card: #1e1e1f; --line: #383838; --text: #e6e6e6; --muted: #9a9a9a;
+      --accent: #ffdb70; --ok: #4ec98b; --bad: #ff6b6b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    main { max-width: 980px; margin: 0 auto; padding: 32px 20px 60px; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    a { color: var(--accent); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+    .wide { grid-column: 1 / -1; }
+    button { background: var(--accent); color: #111; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; margin: 4px 6px 4px 0; }
+    button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+    input, select { width: 100%; background: #111; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+    .row { display: flex; gap: 10px; }
+    .row > div { flex: 1; }
+    .balances { display: flex; gap: 12px; }
+    .balance { flex: 1; background: #111; border-radius: 10px; padding: 12px; }
+    .balance .who { color: var(--muted); font-size: 13px; }
+    .balance .amt { font-size: 24px; font-weight: 700; font-family: var(--mono); }
+    .check { font-size: 13px; margin-top: 8px; }
+    .ok { color: var(--ok); } .bad { color: var(--bad); }
+    pre { background: #0b0b0b; border-radius: 10px; padding: 12px; margin: 0; max-height: 360px; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+    .pill { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #2a2a2a; }
+    .notice { background: #2a2414; border: 1px solid #5c4b1f; color: #f2d98a; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>payments-ledger <span class="pill">live demo</span></h1>
+  <p>A double-entry payments API in Java 21 and PostgreSQL. Try the three guarantees below: no overdrafts, no double charges on retry, and correct balances under concurrent load.
+     Code and design notes on <a href="https://github.com/DiabolikArms/payments-ledger">GitHub</a>.</p>
+  <div class="notice" id="notice">This runs on a free server that sleeps when idle. The first request can take up to a minute while it wakes up.</div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. Open two accounts</h2>
+      <p>Creates Alice and Bob in EUR and deposits 100.00 into Alice.</p>
+      <button id="setup">Open accounts</button>
+      <div class="balances" style="margin-top:12px">
+        <div class="balance"><div class="who">Alice</div><div class="amt" id="balA">-</div></div>
+        <div class="balance"><div class="who">Bob</div><div class="amt" id="balB">-</div></div>
+      </div>
+      <div class="check" id="ledgerCheck"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Send money, then retry</h2>
+      <div class="row">
+        <div><label for="amount">Amount (EUR)</label><input id="amount" type="number" min="0.01" step="0.01" value="25.00" /></div>
+        <div><label for="direction">Direction</label>
+          <select id="direction"><option value="ab">Alice to Bob</option><option value="ba">Bob to Alice</option></select></div>
+      </div>
+      <label for="key">Idempotency-Key</label>
+      <input id="key" />
+      <button id="send" disabled>Send</button>
+      <button id="retry" class="secondary" disabled>Send again, same key</button>
+      <button id="newKey" class="secondary">New key</button>
+    </section>
+
+    <section class="card wide">
+      <h2>3. Stress test</h2>
+      <p>Fires 20 transfers of 10.00 from Alice to Bob at the same moment, each with its own key. Alice can only afford as many as her balance allows, and must never go below zero.</p>
+      <button id="stress" disabled>Fire 20 at once</button>
+      <div class="check" id="stressResult"></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Responses</h2>
+      <pre id="log">Requests and responses appear here.</pre>
+    </section>
+  </div>
+</main>
+
+<script>
+  'use strict';
+  const state = { alice: null, bob: null };
+  const $ = (id) => document.getElementById(id);
+  const money = (minor) => (minor / 100).toFixed(2);
+  const randomKey = () => 'order-' + Math.random().toString(36).slice(2, 8);
+  $('key').value = randomKey();
+
+  function log(lines) {
+    const el = $('log');
+    if (el.dataset.started !== 'yes') { el.textContent = ''; el.dataset.started = 'yes'; }
+    el.textContent = lines + '\n\n' + el.textContent;
+  }
+
+  async function call(method, path, body, key) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (key) headers['Idempotency-Key'] = key;
+    const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) { json = text; }
+    $('notice').style.display = 'none';
+    return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), json };
+  }
+
+  function describe(method, path, key, r) {
+    let s = method + ' ' + path + (key ? '   Idempotency-Key: ' + key : '') + '\n';
+    s += '-> ' + r.status + (r.replayed ? '   Idempotent-Replayed: ' + r.replayed : '') + '\n';
+    s += JSON.stringify(r.json, null, 2);
+    return s;
+  }
+
+  async function refresh() {
+    const [a, b] = await Promise.all([call('GET', '/accounts/' + state.alice), call('GET', '/accounts/' + state.bob)]);
+    $('balA').textContent = money(a.json.balanceMinor);
+    $('balB').textContent = money(b.json.balanceMinor);
+    const ok = a.json.balanceMinor >= 0 && b.json.balanceMinor >= 0 && a.json.balanceMinor + b.json.balanceMinor === 10000;
+    $('ledgerCheck').className = 'check ' + (ok ? 'ok' : 'bad');
+    $('ledgerCheck').textContent = ok
+      ? 'Alice + Bob still total 100.00: money is only moved, never created or lost.'
+      : 'Unexpected totals.';
+  }
+
+  $('setup').onclick = async () => {
+    $('setup').disabled = true;
+    try {
+      const a = await call('POST', '/accounts', { ownerName: 'Alice', currency: 'EUR' });
+      const b = await call('POST', '/accounts', { ownerName: 'Bob', currency: 'EUR' });
+      state.alice = a.json.id; state.bob = b.json.id;
+      const d = await call('POST', '/accounts/' + state.alice + '/deposits', { amountMinor: 10000 });
+      log(describe('POST', '/accounts/{alice}/deposits', null, d));
+      await refresh();
+      $('ledgerCheck').textContent = 'Alice and Bob hold 100.00 between them. Every transfer below only moves it.';
+      ['send', 'retry', 'stress'].forEach((id) => { $(id).disabled = false; });
+    } catch (e) {
+      log('Could not reach the server: ' + e.message);
+    } finally {
+      $('setup').disabled = false;
+      $('setup').textContent = 'Open new accounts';
+    }
+  };
+
+  function transferBody() {
+    const amountMinor = Math.round(parseFloat($('amount').value) * 100);
+    const ab = $('direction').value === 'ab';
+    return { fromAccountId: ab ? state.alice : state.bob, toAccountId: ab ? state.bob : state.alice, amountMinor, currency: 'EUR' };
+  }
+
+  async function send() {
+    const key = $('key').value.trim();
+    const r = await call('POST', '/transfers', transferBody(), key);
+    log(describe('POST', '/transfers', key, r));
+    await refresh();
+  }
+
+  $('send').onclick = send;
+  $('retry').onclick = send;
+  $('newKey').onclick = () => { $('key').value = randomKey(); };
+
+  $('stress').onclick = async () => {
+    $('stress').disabled = true;
+    const before = (await call('GET', '/accounts/' + state.alice)).json.balanceMinor;
+    const requests = Array.from({ length: 20 }, () => call('POST', '/transfers',
+      { fromAccountId: state.alice, toAccountId: state.bob, amountMinor: 1000, currency: 'EUR' }, randomKey()));
+    const results = await Promise.all(requests);
+    const created = results.filter((r) => r.status === 201).length;
+    const rejected = results.filter((r) => r.status === 422).length;
+    await refresh();
+    const after = (await call('GET', '/accounts/' + state.alice)).json.balanceMinor;
+    const expected = Math.min(20, Math.floor(before / 1000));
+    const ok = created === expected && after >= 0;
+    $('stressResult').className = 'check ' + (ok ? 'ok' : 'bad');
+    $('stressResult').textContent = created + ' succeeded, ' + rejected + ' rejected for insufficient funds. Alice went from '
+      + money(before) + ' to ' + money(after) + (ok ? '. Never below zero.' : '.');
+    log('20 parallel POST /transfers -> ' + created + ' x 201, ' + rejected + ' x 422');
+    $('stress').disabled = false;
+  };
+</script>
+</body>
+</html>
