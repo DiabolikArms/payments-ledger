@@ -14,6 +14,7 @@ import io.github.diabolikarms.ledger.service.AccountService;
 import io.github.diabolikarms.ledger.service.TransferService;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import io.javalin.http.staticfiles.Location;
 import io.javalin.json.JavalinJackson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,8 @@ public final class ApiServer {
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson(mapper, false));
             config.showJavalinBanner = false;
+            // The demo page at "/" (src/main/resources/public/index.html)
+            config.staticFiles.add("/public", Location.CLASSPATH);
         });
 
         app.get("/health", ctx -> ctx.json(Map.of("status", "UP")));
