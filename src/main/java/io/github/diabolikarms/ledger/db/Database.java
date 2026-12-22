@@ -16,11 +16,15 @@ public final class Database implements AutoCloseable {
     private final HikariDataSource dataSource;
 
     public Database(String jdbcUrl, String user, String password) {
+        this(jdbcUrl, user, password, 10);
+    }
+
+    public Database(String jdbcUrl, String user, String password, int poolSize) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(jdbcUrl);
         config.setUsername(user);
         config.setPassword(password);
-        config.setMaximumPoolSize(10);
+        config.setMaximumPoolSize(poolSize);
         this.dataSource = new HikariDataSource(config);
     }
 
