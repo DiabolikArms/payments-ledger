@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/DiabolikArms/payments-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/DiabolikArms/payments-ledger/actions/workflows/ci.yml)
 
+**Live demo: [payments-ledger-m05n.onrender.com](https://payments-ledger-m05n.onrender.com)**. Open two accounts, retry a transfer with the same key, and fire 20 transfers at once. It runs on a free server that sleeps when idle, so the first load can take up to a minute.
+
 A small double-entry payments ledger API in **Java 21** and **PostgreSQL**. It moves money between accounts and guarantees three things, each proven by tests that fire dozens of requests at once:
 
 | Guarantee | How |
